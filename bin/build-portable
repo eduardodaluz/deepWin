@@ -40,7 +40,7 @@ def expected_files(source):
     }
     files.update('lib/deepwin/' + name for name in ('VERSION', 'LICENSE', 'resources.json'))
     files.update('lib/deepwin/bin/' + name for name in (
-        'zclaude', 'deepwin-calculator', 'deepin-clipboard-autopaste',
+        'zclaude', 'claude-extra', 'deepwin-calculator', 'deepin-clipboard-autopaste',
         'refresh-deepin-wallpaper', 'deepwin-restore'))
     files.update('lib/deepwin/gui/' + str(path.relative_to(source / 'gui'))
                  for path in (source / 'gui').rglob('*.py'))
