@@ -1,0 +1,47 @@
+{
+  "tag": "v1.2.0",
+  "title": "DeepWin 1.2.0",
+  "version": "1.2.0",
+  "prerelease": true,
+  "tag_commit": "ffc69d5c08a72eb0bac5da17e51ab255a4a76b81",
+  "source": "0df34d0ddd0abe16c24d89371530e78f57dc64d9",
+  "notes": "packaging/release-notes-1.2.0.md",
+  "release_only": [
+    ".github/releases/README.md",
+    ".github/releases/v1.2.0.json",
+    ".github/scripts/publish_release.py",
+    ".github/scripts/test_publish_release.py",
+    ".github/workflows/release.yml",
+    "README.md",
+    "continuidade-desenvolvimento.md",
+    "packaging/release-notes-1.2.0.md",
+    "plano-aceite-1.2.0.md",
+    "plano-distribuicao-deepwin.md"
+  ],
+  "builds": [
+    {
+      "run": 46170626570,
+      "workflow": "deb.yml",
+      "artifact": 15273352757,
+      "name": "deepwin-deb-amd64",
+      "file": "devedu.deepin-configs_1.2.0-1_amd64.deb",
+      "digest": "089dfc39f910b27390a36a40663ae65e942b81592b1b40d353ce838548a52960"
+    },
+    {
+      "run": 46170626572,
+      "workflow": "uab.yml",
+      "artifact": 15274235932,
+      "name": "deepwin-uab-amd64",
+      "file": "devedu.deepin-configs_1.2.0.0_x86_64_main.uab",
+      "digest": "3fc9ca1cf60e5fb9a2026cb0706cfc37718303fef9d626477ee6943e9153e885"
+    },
+    {
+      "run": 46170626597,
+      "workflow": "portable.yml",
+      "artifact": 15273766654,
+      "name": "deepwin-portable-amd64",
+      "file": "DeepWin-1.2.0-amd64-portable.tar.xz",
+      "digest": "671c356383d80560921dac2fd67cdc37039776372e89b0460ad57a9bde9e45fa"
+    }
+  ]
+}
