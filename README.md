@@ -29,13 +29,12 @@ Cada instalador acompanha um arquivo `.sha256`; confira o checksum antes de
 instalar. Os requisitos e instruções por formato estão nas notas do Release
 e nas seções abaixo.
 
-> **Recursos posteriores à 1.1.0.** O dock separado por área de trabalho, o
-> quadro Claude extra na GUI e o registro no journal ainda não estão nos
-> arquivos publicados da 1.1.0. Até o próximo Release, instale em outra máquina
-> pela [instalação pelo código-fonte](#instalação-pelo-código-fonte)
-> ou gere o pacote localmente com `./bin/build-deb --container`. Esse pacote
-> continua com o número de versão 1.1.0; ao instalá-lo depois do Release, o
-> `apt` pode tratá-lo como reinstalação.
+> **Pré-lançamento 1.2.0.** O dock separado por área de trabalho, o quadro
+> Claude extra na GUI e o registro no journal estão no
+> [pré-lançamento 1.2.0](https://github.com/eduardodaluz/deepWin/releases/tag/v1.2.0),
+> com os mesmos três formatos. Ele passou na CI e aguarda o aceite em VM
+> descrito em [plano-aceite-1.2.0.md](plano-aceite-1.2.0.md); depois disso é
+> marcado como versão final, com os mesmos arquivos.
 
 ### Instalação pelo pacote Debian
 
