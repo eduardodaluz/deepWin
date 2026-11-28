@@ -66,6 +66,14 @@ class ReleaseDefinitionTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'schema'):
             release.load_config(self.definition(missing))
 
+    def test_prerelease_flag_is_optional_and_must_be_boolean(self):
+        (self.root / 'notes.md').write_text('notes')
+        self.assertFalse(release.load_config(self.definition(self.sample()))['prerelease'])
+        config = release.load_config(self.definition({**self.sample(), 'prerelease': True}))
+        self.assertTrue(config['prerelease'])
+        with self.assertRaisesRegex(RuntimeError, 'boolean'):
+            release.load_config(self.definition({**self.sample(), 'prerelease': 'yes'}))
+
     def test_build_entry_field_types_are_refused(self):
         (self.root / 'notes.md').write_text('notes')
         build = self.sample()['builds'][0]
@@ -186,3 +194,26 @@ class ReleaseValidationTests(unittest.TestCase):
             with self.subTest(changes=changes):
                 self.assertFalse(release.already_published({**published, **changes}, self.tag))
         self.assertFalse(release.already_published(None, self.tag))
+
+    def test_prerelease_publication_and_promotion_states(self):
+        published = dict(tag_name=self.tag, draft=False, prerelease=True,
+                         published_at='2026-11-28T12:00:00Z')
+        # A published pre-release is a no-op while the definition still asks for one.
+        self.assertTrue(release.already_published(published, self.tag, prerelease=True))
+        self.assertFalse(release.already_published(published, self.tag))
+        self.assertTrue(release.promotable(published, self.tag, prerelease=False))
+        self.assertFalse(release.promotable(published, self.tag, prerelease=True))
+        for changes in ({'draft': True}, {'prerelease': False}, {'published_at': None}):
+            with self.subTest(changes=changes):
+                self.assertFalse(release.promotable({**published, **changes}, self.tag, False))
+        self.assertFalse(release.promotable(None, self.tag, False))
+
+    def test_prerelease_draft_and_assets_must_match_the_requested_kind(self):
+        draft = dict(tag_name=self.tag, draft=True, prerelease=True,
+                     name='DeepWin 1.1.0', body='Approved notes\n', assets=[])
+        release.validate_draft(draft, 'Approved notes\n', 'DeepWin 1.1.0', self.tag, prerelease=True)
+        with self.assertRaises(RuntimeError):
+            release.validate_draft(draft, 'Approved notes\n', 'DeepWin 1.1.0', self.tag)
+        release.validate_uploaded(draft, {}, self.tag, prerelease=True)
+        with self.assertRaises(RuntimeError):
+            release.validate_uploaded(draft, {}, self.tag)

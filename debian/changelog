@@ -1,3 +1,13 @@
+devedu.deepin-configs (1.2.0-1) unstable; urgency=medium
+
+  * Add a dock setting that shows unpinned applications only on the
+    workspace where they have windows (X11).
+  * Manage Claude extra account profiles from the panel.
+  * Record panel changes and dock adjustment events in the user journal
+    under the "deepwin" identifier.
+
+ -- eduardodaluz <eduardo.r.luz@gmail.com>  Sat, 28 Nov 2026 14:20:00 -0300
+
 devedu.deepin-configs (1.1.0-3) unstable; urgency=medium
 
   * Wait for the legacy keybinding daemon to apply screenshot changes before

@@ -3,7 +3,7 @@ version: "1"
 package:
   id: devedu.deepin-configs
   name: DeepWin
-  version: 1.1.0.0
+  version: 1.2.0.0
   kind: app
   description: |
     Painel nativo de configuracoes do desktop Deepin

@@ -9,7 +9,7 @@ em [analise-gui-deepin.md](analise-gui-deepin.md).
 O comando de abertura é `deepwin` e o identificador do aplicativo/pacote é
 `devedu.deepin-configs`. A entrada no menu usa `devedu.deepin-configs.desktop`.
 
-Ele permite habilitar e desabilitar dez recursos:
+Ele permite habilitar e desabilitar onze recursos:
 
 - Colagem ao confirmar um item do histórico.
 - Vírgula como separador decimal na calculadora Deepin.
@@ -20,11 +20,22 @@ Ele permite habilitar e desabilitar dez recursos:
 - Download automático de paisagens.
 - Disponibilidade do comando `zclaude`.
 
+O painel também gerencia perfis **Claude extra** (várias contas claude.ai) e
+registra as alterações no journal do usuário.
+
 Baixe o [DeepWin 1.1.0](https://github.com/eduardodaluz/deepWin/releases/tag/v1.1.0)
 para **Deepin 25 amd64** em `.deb`, `.uab` ou portátil `.tar.xz`.
 Cada instalador acompanha um arquivo `.sha256`; confira o checksum antes de
 instalar. Os requisitos e instruções por formato estão nas notas do Release
 e nas seções abaixo.
+
+> **Recursos posteriores à 1.1.0.** O dock separado por área de trabalho, o
+> quadro Claude extra na GUI e o registro no journal ainda não estão nos
+> arquivos publicados da 1.1.0. Até o próximo Release, instale em outra máquina
+> pela [instalação pelo código-fonte](#instalação-pelo-código-fonte)
+> ou gere o pacote localmente com `./bin/build-deb --container`. Esse pacote
+> continua com o número de versão 1.1.0; ao instalá-lo depois do Release, o
+> `apt` pode tratá-lo como reinstalação.
 
 ### Instalação pelo pacote Debian
 
@@ -158,7 +169,7 @@ Qt 6 Widgets, Python 3 com `python3-dbus` e `python3-gi`, além de Ansible.
 Para compilar, são necessários `g++`, `pkg-config`, os headers DTK/Qt e o `moc` do Qt 6;
 o instalador pode baixar esses headers e ferramentas com `apt-get` para um cache local.
 Essas dependências precisam estar disponíveis antes da instalação.
-A colagem automática requer uma sessão X11; cada recurso tem requisitos próprios,
+A colagem automática e o dock por área de trabalho requerem uma sessão X11; cada recurso tem requisitos próprios,
 descritos nas seções abaixo. Inclua `~/.local/bin` no `PATH` para usar os comandos
 instalados pelo nome.
 

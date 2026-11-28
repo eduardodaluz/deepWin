@@ -2,7 +2,9 @@
 
 Each release is described by a JSON file under .github/releases/ recording the
 accepted source commit, tag commit, CI run and artifact IDs and ZIP digests.
-Publication never rebuilds or replaces an already published release.
+Publication never rebuilds or replaces an already published release. A
+definition with "prerelease": true publishes a pre-release; after acceptance,
+setting it to false promotes that same release, with the same assets, to final.
 """
 import argparse
 import hashlib
@@ -21,6 +23,7 @@ HEX40 = re.compile(r'[0-9a-f]{40}\Z')
 HEX64 = re.compile(r'[0-9a-f]{64}\Z')
 CONFIG_KEYS = {'tag', 'title', 'version', 'tag_commit', 'source', 'notes',
                'release_only', 'builds'}
+OPTIONAL_KEYS = {'prerelease'}
 BUILD_KEYS = {'run', 'workflow', 'artifact', 'name', 'file', 'digest'}
 
 
@@ -59,8 +62,9 @@ def load_config(path):
     """Load and validate the release definition schema."""
     data = json.loads(Path(path).read_text())
     require(isinstance(data, dict), 'Release definition must be a JSON object')
-    require(set(data) == CONFIG_KEYS,
+    require(set(data) - OPTIONAL_KEYS == CONFIG_KEYS,
             f'Release definition keys differ from the expected schema: {sorted(data)}')
+    require(isinstance(data.setdefault('prerelease', False), bool), 'prerelease must be a boolean')
     require(re.match(r'v\d+\.\d+\.\d+', str(data['tag'])), 'Unexpected tag format')
     require(isinstance(data['title'], str) and data['title'].strip(),
             'Release title must be a non-empty string')
@@ -124,9 +128,9 @@ def prepare_asset(build, archive, output):
     return expected
 
 
-def validate_uploaded(release, assets, tag, draft=True):
+def validate_uploaded(release, assets, tag, draft=True, prerelease=False):
     require(release['tag_name'] == tag and release['draft'] == draft
-            and not release['prerelease'], 'Release is not the expected draft')
+            and release['prerelease'] == prerelease, 'Release is not the expected draft')
     uploaded = release['assets']
     require(len(uploaded) == len(assets)
             and {item['name'] for item in uploaded} == set(assets),
@@ -147,16 +151,21 @@ def find_release(tag):
     return matches[0] if matches else None
 
 
-def validate_draft(release, notes, title, tag):
-    require(release['draft'] and not release['prerelease']
+def validate_draft(release, notes, title, tag, prerelease=False):
+    require(release['draft'] and release['prerelease'] == prerelease
             and release['tag_name'] == tag and release['name'] == title
             and release['body'].strip() == notes.strip(),
             'Existing release is not the expected unpublished draft')
 
 
-def already_published(release, tag):
-    return (bool(release) and not release['draft'] and not release['prerelease']
+def already_published(release, tag, prerelease=False):
+    return (bool(release) and not release['draft'] and release['prerelease'] == prerelease
             and release['tag_name'] == tag and bool(release['published_at']))
+
+
+def promotable(release, tag, prerelease):
+    """A published pre-release whose definition now asks for a final release."""
+    return not prerelease and already_published(release, tag, prerelease=True)
 
 
 def main():
@@ -164,7 +173,7 @@ def main():
     parser.add_argument('--config', required=True, help='Release definition under .github/releases/')
     args = parser.parse_args()
     config = load_config(resolve_config(args.config))
-    tag, source = config['tag'], config['source']
+    tag, source, prerelease = config['tag'], config['source'], config['prerelease']
     require(os.environ.get('GITHUB_REPOSITORY') == REPOSITORY
             and os.environ.get('GITHUB_REF') == 'refs/heads/main'
             and os.environ.get('GITHUB_EVENT_NAME') == 'workflow_dispatch',
@@ -172,7 +181,7 @@ def main():
     require(Path('VERSION').read_text().strip() == config['version'], 'Version mismatch')
 
     existing = find_release(tag)
-    if already_published(existing, tag):
+    if already_published(existing, tag, prerelease):
         # Publication already happened; never rebuild, edit or replace it.
         summary = {'status': 'already-published', 'tag': tag,
                    'url': existing['html_url'], 'build_source': source}
@@ -189,8 +198,9 @@ def main():
     require(changed <= allowlist,
             f'Application changed after acceptance: {changed - allowlist}')
     notes = Path(config['notes']).read_text()
-    if existing:
-        validate_draft(existing, notes, config['title'], tag)
+    promote = promotable(existing, tag, prerelease)
+    if existing and not promote:
+        validate_draft(existing, notes, config['title'], tag, prerelease)
 
     with tempfile.TemporaryDirectory(prefix='deepwin-release-') as temporary:
         directory = Path(temporary)
@@ -209,25 +219,33 @@ def main():
             print(f'Validated: {build["file"]}', flush=True)
         (output / 'SHA256SUMS').write_text(''.join(checksums))
         assets = {path.name: path for path in output.iterdir()}
-        if not existing:
-            subprocess.run(['gh', 'release', 'create', tag, '--repo', REPOSITORY,
-                            '--verify-tag', '--draft', '--title', config['title'],
-                            '--notes-file', config['notes'],
-                            *map(str, sorted(assets.values()))], check=True)
-            existing = find_release(tag)
-            require(existing is not None, 'Created draft not found')
-        release = api(f'releases/{existing["id"]}')
-        validate_draft(release, notes, config['title'], tag)
-        validate_uploaded(release, assets, tag)
+        if promote:
+            # Promotion keeps the accepted pre-release assets; it only changes the flag.
+            release = api(f'releases/{existing["id"]}')
+            validate_uploaded(release, assets, tag, draft=False, prerelease=True)
+            update = ['-F', 'prerelease=false', '-f', 'make_latest=true']
+        else:
+            if not existing:
+                subprocess.run(['gh', 'release', 'create', tag, '--repo', REPOSITORY,
+                                '--verify-tag', '--draft', '--title', config['title'],
+                                '--notes-file', config['notes'],
+                                *(['--prerelease'] if prerelease else []),
+                                *map(str, sorted(assets.values()))], check=True)
+                existing = find_release(tag)
+                require(existing is not None, 'Created draft not found')
+            release = api(f'releases/{existing["id"]}')
+            validate_draft(release, notes, config['title'], tag, prerelease)
+            validate_uploaded(release, assets, tag, prerelease=prerelease)
+            update = ['-F', 'draft=false', '-f', 'make_latest=' + ('false' if prerelease else 'true')]
         # Publication is the final mutation, after checking all remote digests.
         subprocess.run(['gh', 'api', '--method', 'PATCH',
-                        f'repos/{REPOSITORY}/releases/{release["id"]}',
-                        '-F', 'draft=false', '-f', 'make_latest=true'],
+                        f'repos/{REPOSITORY}/releases/{release["id"]}', *update],
                        stdout=subprocess.DEVNULL, check=True)
         published = api(f'releases/{release["id"]}')
-        validate_uploaded(published, assets, tag, draft=False)
+        validate_uploaded(published, assets, tag, draft=False, prerelease=prerelease)
         require(not published['draft'] and published['published_at'], 'Release was not published')
         summary = {'url': published['html_url'], 'tag': tag, 'build_source': source,
+                   'prerelease': prerelease, 'promoted': promote,
                    'assets': {name: sha256(path) for name, path in sorted(assets.items())}}
         Path('release-summary.json').write_text(json.dumps(summary, indent=2) + '\n')
         print(json.dumps(summary, indent=2), flush=True)
