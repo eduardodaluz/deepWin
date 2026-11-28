@@ -66,6 +66,7 @@ bootstrap_runtime_python()
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from claude_versions import ClaudeVersions
+from deepwin_log import log
 from dock_preview import DockPreview
 from calculator_decimal import CalculatorDecimal
 from resources import Resources
@@ -762,6 +763,18 @@ def main():
     restore = sub.add_parser('restore')
     restore.add_argument('feature', nargs='?', choices=[row[0] for row in FEATURES])
     args = parser.parse_args()
+    # Somente comandos que alteram o sistema são registrados no journal.
+    action = ''
+    if args.command == 'set':
+        action = ('Ativar ' if args.enabled == 'on' else 'Desativar ') + args.feature
+    elif args.command == 'restore':
+        action = 'Restaurar ' + (args.feature or 'todos os recursos')
+    elif args.command == 'claude-select':
+        action = 'Selecionar Claude ' + args.version
+    elif args.command == 'claude-restore':
+        action = 'Restaurar seleção do Claude'
+    elif args.command in ('claude-extra-add', 'claude-extra-remove'):
+        action = ('Criar' if args.command.endswith('add') else 'Remover') + ' extra do Claude ' + args.name
     try:
         if args.command == 'migrate-state':
             changed = migrate_legacy_state()
@@ -795,11 +808,15 @@ def main():
             message = manager.extra_change('add', args.name)
         elif args.command == 'claude-extra-remove':
             message = manager.extra_change('remove', args.name)
+        if action:
+            log(action + ': concluído.')
         result = manager.status()
         result.update(ok=True, message=message)
         print(json.dumps(result, ensure_ascii=False))
         return 0
     except Exception as error:
+        if action:
+            log(action + ': falhou: ' + str(error), error=True)
         print(json.dumps({'ok': False, 'message': str(error)}, ensure_ascii=False))
         return 1
 

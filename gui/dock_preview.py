@@ -21,6 +21,13 @@ import subprocess
 import tempfile
 import sys
 
+try:
+    from deepwin_log import log
+except ImportError:
+    # Helper instalado sem o módulo de registro: seguir sem journal.
+    def log(message, error=False):
+        pass
+
 APP_ID = 'devedu.deepin-configs'
 PLUGIN = 'org.deepin.ds.dock.taskmanager'
 MARKER = '.deepwin-preview.json'
@@ -325,11 +332,13 @@ class DockPreview:
     def refresh(self):
         marker = self.owned()
         if not marker:
-            return
+            return False
         try:
             self.source(marker['features'])
             if tree_hashes(self.system_dir) != marker['source_files']:
                 self.build(marker['features'])
+                return True
+            return False
         except (DockPreviewError, OSError, ValueError):
             # Em atualizações incompatíveis, carregar o pacote original do sistema.
             self.owned()
@@ -468,14 +477,22 @@ def main():
     try:
         manager = DockPreview()
         if args.command == 'refresh':
-            manager.refresh()
+            if manager.refresh():
+                log('Dock: cópia ajustada refeita após atualização do dde-shell.')
         elif args.command == 'track':
             signal.signal(signal.SIGTERM, lambda number, frame: sys.exit(0))
-            WorkspaceTracker(manager.state).run()
+            tracker = WorkspaceTracker(manager.state)
+            log('Dock: rastreador de áreas de trabalho iniciado.')
+            try:
+                tracker.run()
+            finally:
+                log('Dock: rastreador de áreas de trabalho encerrado.')
         else:
             print(json.dumps(manager.status(args.feature), ensure_ascii=False))
         return 0
     except Exception as error:
+        if args.command != 'status':
+            log('Dock (' + args.command + '): ' + str(error), error=True)
         print(str(error), file=sys.stderr)
         return 1
 

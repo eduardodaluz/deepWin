@@ -6,6 +6,7 @@
     "resources.json",
     "gui/backend.py",
     "gui/claude_versions.py",
+    "gui/deepwin_log.py",
     "gui/dock_preview.py",
     "gui/calculator_decimal.py",
     "gui/resources.py",

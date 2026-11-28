@@ -404,5 +404,35 @@ class MigrationTests(unittest.TestCase):
             self.assertEqual(manager.state_dir, self.target)
 
 
+class JournalTests(unittest.TestCase):
+    def run_main(self, *argv, failure=None):
+        manager = Mock()
+        manager.status.return_value = {}
+        if failure:
+            manager.change.side_effect = backend.ConfigError(failure)
+        with patch.object(backend, 'Manager', return_value=manager), \
+                patch.object(backend, 'ClaudeVersions'), \
+                patch.object(backend, 'migrate_legacy_state'), \
+                patch.object(backend, 'log') as log, \
+                patch('sys.argv', ['backend.py', *argv]), patch('builtins.print'):
+            code = backend.main()
+        return code, log
+
+    def test_successful_change_is_recorded(self):
+        code, log = self.run_main('set', 'dock_workspace', 'on')
+        self.assertEqual(code, 0)
+        log.assert_called_once_with('Ativar dock_workspace: concluído.')
+
+    def test_failed_change_is_recorded_as_error(self):
+        code, log = self.run_main('set', 'dock_preview', 'off', failure='Falha ao recarregar')
+        self.assertEqual(code, 1)
+        log.assert_called_once_with('Desativar dock_preview: falhou: Falha ao recarregar', error=True)
+
+    def test_read_only_commands_are_not_recorded(self):
+        code, log = self.run_main('status')
+        self.assertEqual(code, 0)
+        log.assert_not_called()
+
+
 if __name__ == '__main__':
     unittest.main()

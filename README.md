@@ -306,6 +306,23 @@ Credenciais, `.env`, chaves e backups de execução não devem ser versionados.
 Exemplos `.env.example` e `.env.sample`, fontes, traduções `.ts`, recursos `.qrc`,
 templates `.desktop`, metadados Debian e a prévia da GUI continuam versionáveis.
 
+## Registro no journal
+
+As alterações feitas pelo painel (ativar, desativar e restaurar recursos,
+seleção e extras do Claude) e os eventos do ajuste do dock (cópia refeita após
+atualização, suspensão por incompatibilidade, início e fim do rastreador de
+áreas) são registrados no journal do usuário com o identificador `deepwin`.
+Consultas de status não são registradas.
+
+```bash
+journalctl --user -t deepwin            # histórico
+journalctl --user -t deepwin -p err     # somente falhas
+journalctl --user -t deepwin -f         # acompanhar em tempo real
+```
+
+Os serviços de colagem e de papel de parede continuam registrando no log das
+próprias unidades, por exemplo `journalctl --user -u deepin-wallpaper.service`.
+
 ## Atalhos do Deepin
 
 O playbook `deepin-shortcuts.yml` configura o `dde-kwin` para usar:

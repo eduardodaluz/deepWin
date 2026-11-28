@@ -6,7 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'gui'))
 import dock_preview as dock
@@ -133,6 +133,22 @@ class DockPreviewTests(unittest.TestCase):
         self.manager.refresh()
         self.assertEqual((self.manager.local_dir / 'TaskManager.qml').read_text(), 'updated native component')
         self.assertTrue(self.manager.status()['enabled'])
+
+    def test_refresh_reports_whether_the_package_was_rebuilt(self):
+        self.assertFalse(self.manager.refresh())
+        self.manager.configure(True, reload=False)
+        self.assertFalse(self.manager.refresh())
+        (self.system / 'TaskManager.qml').write_text(TASKMANAGER + '// atualizado')
+        self.assertTrue(self.manager.refresh())
+
+    def test_helper_records_refresh_failures_in_journal(self):
+        manager = Mock()
+        manager.refresh.side_effect = dock.DockPreviewError('suspenso')
+        with patch.object(dock, 'DockPreview', return_value=manager), \
+                patch.object(dock, 'log') as log, patch('sys.argv', ['dock_preview.py', 'refresh']), \
+                patch('sys.stderr'):
+            self.assertEqual(dock.main(), 1)
+        log.assert_called_once_with('Dock (refresh): suspenso', error=True)
 
     def test_incompatible_update_falls_back_to_original_package(self):
         self.manager.configure(True, reload=False)
