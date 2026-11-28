@@ -10,7 +10,8 @@ class GitignoreTests(unittest.TestCase):
     def test_local_outputs_and_secrets_are_ignored_while_sources_remain_visible(self):
         root = Path(__file__).resolve().parents[1]
         ignored = [
-            '.build/deepwin/sdk/usr/include/QtCore.h', 'build/CMakeCache.txt',
+            '.build/deepwin/sdk/usr/include/QtCore.h', 'sdk/usr/lib/cmake/Qt6/Qt6Config.cmake',
+            'build/CMakeCache.txt',
             'cmake-build-debug/DeepWin', 'build-Debug/DeepWin',
             'CMakeCache.txt', 'CMakeUserPresets.json', 'compile_commands.json',
             'CMakeFiles/test.o', 'DeepWin_autogen/mocs_compilation.cpp',
