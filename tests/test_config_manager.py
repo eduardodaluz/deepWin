@@ -124,7 +124,7 @@ class ManagerTests(unittest.TestCase):
 
     def test_status_reports_real_resources_without_writing_files(self):
         result = self.manager.status()
-        self.assertEqual(len(result['features']), 11)
+        self.assertEqual(len(result['features']), 12)
         self.assertFalse(self.state.exists())
         self.assertFalse(self.manager.feature_status('zclaude')['enabled'])
 
@@ -217,6 +217,36 @@ class ManagerTests(unittest.TestCase):
 
     def test_wallpaper_note_distinguishes_native_slideshow(self):
         self.assertIn('independente', self.manager.feature_status('wallpaper')['note'])
+
+    def test_wallpaper_per_screen_switch_writes_option_and_restores_absence(self):
+        option = self.home / '.config/devedu.deepin-configs/wallpaper.json'
+        self.assertFalse(self.manager.feature_status('wallpaper_per_screen')['enabled'])
+        self.manager.change('wallpaper_per_screen', True)
+        self.assertTrue(json.loads(option.read_text())['per_screen'])
+        item = self.manager.feature_status('wallpaper_per_screen')
+        self.assertEqual((item['enabled'], item['status']), (True, 'Uma paisagem por tela'))
+        self.manager.restore('wallpaper_per_screen')
+        self.assertFalse(option.exists())
+        self.assertEqual(self.manager.load_state(), {})
+
+    def test_wallpaper_per_screen_reports_unreadable_option(self):
+        option = self.home / '.config/devedu.deepin-configs/wallpaper.json'
+        option.parent.mkdir(parents=True)
+        option.write_text('{quebrado')
+        item = self.manager.feature_status('wallpaper_per_screen')
+        self.assertFalse(item['available'])
+        with self.assertRaises(Exception):
+            self.manager.change('wallpaper_per_screen', True)
+        self.assertEqual(option.read_text(), '{quebrado')
+
+    def test_wallpaper_requirements_use_deepin_appearance_service(self):
+        native = object.__new__(backend.Native)
+        native.host_tool = lambda name: '/usr/bin/' + name
+        native.bus = type('Bus', (), {'name_has_owner': lambda self, name: False})()
+        with self.assertRaisesRegex(backend.ConfigError, 'aparência'):
+            native.requirements('wallpaper')
+        native.bus = type('Bus', (), {'name_has_owner': lambda self, name: name == 'org.deepin.dde.Appearance1'})()
+        native.requirements('wallpaper')
 
     def test_screenshot_preserves_separate_active_and_saved_alternatives(self):
         original = self.manager.capture('screenshot')

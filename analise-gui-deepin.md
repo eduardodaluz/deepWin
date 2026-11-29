@@ -29,6 +29,7 @@ integrações; ela não indica que os recursos estejam instalados ou habilitados
 | Captura de área | API de atalhos do Deepin e GSettings, Win+Shift+S | Sincronizar a combinação ativa e a configuração salva |
 | Prévia ao clicar em grupos | Pacote QML de usuário do `dde-shell` | Usar a prévia nativa para duas ou mais janelas; remover o ajuste ao desabilitar |
 | Paisagem automática | `deepin-wallpaper.timer` | Iniciar e habilitar / parar e desabilitar o timer; manter a imagem atual |
+| Paisagem por tela | `~/.config/devedu.deepin-configs/wallpaper.json` | Gravar `per_screen: true` / remover o arquivo (mesma paisagem em todas as telas) |
 | Comando zclaude | Wrapper do Claude Code para Z.AI | Disponibilizar / guardar o wrapper para desativar o comando |
 
 O `zclaude` é opcional. Seu controle representa a disponibilidade do comando;

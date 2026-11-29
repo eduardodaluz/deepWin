@@ -69,6 +69,7 @@ from claude_versions import ClaudeVersions
 from deepwin_log import log
 from dock_preview import DockPreview
 from calculator_decimal import CalculatorDecimal
+from wallpaper_screens import WallpaperScreens
 from resources import Resources
 from user_services import UserServices
 
@@ -104,7 +105,10 @@ FEATURES = [
     ('dock_workspace', 'Aparência', 'Dock separado por área de trabalho',
      'Aplicativos não fixados aparecem só no dock da área em que estão abertos. Recarrega a barra de tarefas.'),
     ('wallpaper', 'Aparência', 'Baixar novas paisagens automaticamente',
-     'Busca imagens no Unsplash conforme o timer configurado. Ao desativar, mantém a imagem atual.'),
+     'Busca imagens no Unsplash, Bing, Wallhaven e Wikimedia Commons a cada hora. '
+     'Ao desativar, mantém a imagem atual.'),
+    ('wallpaper_per_screen', 'Aparência', 'Paisagem diferente em cada tela',
+     'Com mais de um monitor, cada tela recebe uma paisagem própria. Desligado, todas mostram a mesma.'),
     ('zclaude', 'Ferramentas', 'Disponibilizar o comando zclaude',
      'Usa a Z.AI com a configuração já salva. Sua chave permanece protegida.'),
 ]
@@ -237,13 +241,11 @@ class Native:
             if not self.host_tool('xdotool'):
                 raise ConfigError('Instale xdotool no sistema para usar a colagem automática.')
         elif feature == 'wallpaper':
-            for command in ('curl', 'file', 'gsettings'):
+            for command in ('python3', 'busctl'):
                 if not self.host_tool(command):
                     raise ConfigError('Dependência ausente: ' + command)
-            from gi.repository import Gio
-            source = Gio.SettingsSchemaSource.get_default()
-            if source is None or source.lookup('com.deepin.dde.appearance', True) is None:
-                raise ConfigError('A configuração nativa de aparência do Deepin está ausente.')
+            if not self.bus.name_has_owner('org.deepin.dde.Appearance1'):
+                raise ConfigError('O serviço de aparência do Deepin não está disponível nesta sessão.')
 
     def set_service(self, name, active, enabled):
         flag = ['--runtime'] if enabled.endswith('-runtime') else []
@@ -398,6 +400,7 @@ class Manager:
         # nas consultas de status.
         if (self.resources.current / 'gui/dock_preview.py').is_file():
             self.dock_preview.helper = self.resources.current / 'gui/dock_preview.py'
+        self.wallpaper_screens = WallpaperScreens(home=self.home)
         self.calculator_decimal = CalculatorDecimal(home=self.home,
             bundle=self.resources.file('bin/deepwin-calculator').parents[1])
         try:
@@ -444,6 +447,8 @@ class Manager:
             return self.dock_preview.capture()
         if feature == 'dock_workspace':
             return self.dock_preview.capture('workspace')
+        if feature == 'wallpaper_per_screen':
+            return self.wallpaper_screens.capture()
         if feature in SERVICES:
             try:
                 value = self.native.service(SERVICES[feature])
@@ -485,6 +490,9 @@ class Manager:
                 self.apply(feature, True)
             else:
                 self.dock_preview.configure(False, 'workspace')
+            return
+        if feature == 'wallpaper_per_screen':
+            self.wallpaper_screens.restore(value)
             return
         if feature in SERVICES:
             if value.get('absent'):
@@ -534,6 +542,9 @@ class Manager:
                 runtime = self.resources.ensure()
                 self.dock_preview.helper = runtime / 'gui/dock_preview.py'
             self.dock_preview.configure(enabled, 'workspace')
+            return
+        if feature == 'wallpaper_per_screen':
+            self.wallpaper_screens.configure(enabled)
             return
         if feature in SERVICES:
             if enabled:
@@ -703,6 +714,11 @@ class Manager:
                 values = self.dock_preview.status('workspace')
                 item.update(values)
                 item['status'] = 'Dock filtrado pela área atual' if values['enabled'] else 'Comportamento padrão do dock'
+            elif feature == 'wallpaper_per_screen':
+                item['enabled'] = self.wallpaper_screens.enabled()
+                item['status'] = ('Uma paisagem por tela' if item['enabled'] else
+                                  'Mesma paisagem em todas as telas')
+                item['note'] = 'Vale a partir da próxima troca de paisagem.'
             elif feature in SHORTCUTS:
                 action, key = SHORTCUTS[feature]
                 item['enabled'] = key in self.native.shortcut(action)

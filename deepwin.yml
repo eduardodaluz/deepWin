@@ -139,6 +139,7 @@
             - {src: gui/deepwin_log.py, dest: gui/deepwin_log.py, mode: '0644'}
             - {src: gui/resources.py, dest: gui/resources.py, mode: '0644'}
             - {src: gui/user_services.py, dest: gui/user_services.py, mode: '0644'}
+            - {src: gui/wallpaper_screens.py, dest: gui/wallpaper_screens.py, mode: '0644'}
             - {src: bin/deepin-clipboard-autopaste, dest: bin/deepin-clipboard-autopaste, mode: '0755'}
             - {src: bin/refresh-deepin-wallpaper, dest: bin/refresh-deepin-wallpaper, mode: '0755'}
             - {src: bin/deepwin-restore, dest: bin/deepwin-restore, mode: '0755'}

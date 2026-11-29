@@ -1,167 +1,394 @@
-#!/usr/bin/env bash
-# Baixa uma paisagem e a aplica como papel de parede no Deepin.
-set -Eeuo pipefail
+#!/usr/bin/env python3
+"""Baixa paisagens novas e as aplica como papel de parede do Deepin.
 
-readonly deepin_schema='com.deepin.dde.appearance'
+As imagens ficam em ${XDG_DATA_HOME:-~/.local/share}/devedu.deepin-configs/wallpapers,
+separadas dos papéis de parede do usuário. Por padrão todas as telas recebem a
+mesma paisagem; com "per_screen" em
+${XDG_CONFIG_HOME:-~/.config}/devedu.deepin-configs/wallpaper.json cada tela
+recebe uma diferente.
 
-# Paginas publicas: a lista e renovada a cada execucao, sem chave de API.
-readonly -a landscape_pages=(
-  'https://unsplash.com/wallpapers/nature/landscape'
-  'https://unsplash.com/wallpapers/nature/mountain'
-  'https://unsplash.com/wallpapers/nature/forest'
-)
-
-temporary_file=''
-catalog_file=''
-page_file=''
-cleanup() {
-  for pending_file in "$temporary_file" "$catalog_file" "$page_file"; do
-    [[ -z $pending_file ]] || rm -f -- "$pending_file"
-  done
-}
-trap cleanup EXIT
-
-fetch_landscape_urls() {
-  local page_url
-  catalog_file=$(mktemp)
-  page_file=$(mktemp)
-  for page_url in "${landscape_pages[@]}"; do
-    printf 'Consultando paisagens: %s\n' "$page_url" >&2
-    if ! curl --fail --location --silent --show-error --retry 1 \
-      --connect-timeout 15 --max-time 45 --output "$page_file" "$page_url"; then
-      continue
-    fi
-    python3 - "$page_file" >> "$catalog_file" <<'PYTHON'
+Uso: refresh-deepin-wallpaper [--url URL]
+"""
+import hashlib
 import html
-import re
-import sys
+import json
+import os
 from pathlib import Path
-from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+import random
+import re
+import shutil
+import string
+import subprocess
+import sys
+import tempfile
+import time
+from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
 
-page = html.unescape(Path(sys.argv[1]).read_text()).replace(r"\u0026", "&")
-seen = set()
-for raw in re.findall(r'https://images\.unsplash\.com/photo-[^\s"<>\\]+', page):
-    parts = urlsplit(raw)
-    if parts.path in seen:
-        continue
-    seen.add(parts.path)
-    params = dict(parse_qsl(parts.query))
-    # Conserva os identificadores do Unsplash e substitui o tamanho da miniatura.
-    params = {k: v for k, v in params.items() if k in ("ixid", "ixlib")}
-    params.update(auto="format", fit="crop", w="3840", q="90")
-    print(urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(params), "")))
-PYTHON
-  done
-  if [[ ! -s $catalog_file ]]; then
-    printf 'Nao foi possivel obter fotos das paginas publicas do Unsplash.\n' >&2
-    return 1
-  fi
-}
+APP_ID = 'devedu.deepin-configs'
+USER_AGENT = 'DeepWin-wallpaper (+https://github.com/eduardodaluz/deepWin)'
+APPEARANCE = ('org.deepin.dde.Appearance1', '/org/deepin/dde/Appearance1', 'org.deepin.dde.Appearance1')
+DISPLAY = ('org.deepin.dde.Display1', '/org/deepin/dde/Display1', 'org.deepin.dde.Display1')
+MAX_BYTES = 80 * 1024 * 1024
+# Nomes que o DeepWin usou ao salvar na pasta de papéis de parede do usuário.
+LEGACY_PATTERNS = ('unsplash-photo-*', 'landscape-*')
+UNSPLASH_PAGES = ('nature/landscape', 'nature/mountain', 'nature/forest', 'nature/beach',
+                  'nature/sunset', 'nature/waterfall', 'nature/snow')
+COMMONS_CATEGORY = 'Category:Featured_pictures_of_landscapes'
 
-usage() {
-  printf 'Uso: %s [--url URL]\n' "${0##*/}"
-  printf 'Sem --url, busca novas paisagens nas paginas publicas do Unsplash.\n'
-}
 
-url=''
-if [[ $# -gt 0 ]]; then
-  if [[ $# -eq 2 && $1 == '--url' ]]; then
-    url=$2
-  else
-    usage >&2
-    exit 2
-  fi
-fi
+def say(message):
+    print(message, flush=True)
 
-if command -v xdg-user-dir >/dev/null 2>&1; then
-  pictures_dir=$(xdg-user-dir PICTURES)
-else
-  pictures_dir="$HOME/Pictures"
-fi
-readonly wallpaper_dir="$pictures_dir/Wallpapers"
-mkdir -p "$wallpaper_dir"
 
-readonly state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/deepin-wallpaper"
-readonly used_urls_file="$state_dir/used-landscape-urls"
-mkdir -p "$state_dir"
-touch "$used_urls_file"
+def warn(message):
+    print(message, file=sys.stderr, flush=True)
 
-has_existing_hash() {
-  local candidate_file=$1
-  local candidate_hash existing_file existing_hash
 
-  candidate_hash=$(sha256sum "$candidate_file" | awk '{print $1}')
-  while IFS= read -r -d '' existing_file; do
-    existing_hash=$(sha256sum "$existing_file" | awk '{print $1}')
-    [[ $existing_hash == "$candidate_hash" ]] && return 0
-  done < <(find "$wallpaper_dir" -maxdepth 1 -type f \
-    \( -name 'landscape-*' -o -name 'unsplash-photo-*' \) -print0)
-  return 1
-}
+def fetch(url, timeout=45):
+    # curl em vez de urllib: o Unsplash recusa a conexão TLS do Python (HTTP 401).
+    result = subprocess.run(
+        ['curl', '--fail', '--location', '--silent', '--show-error', '--retry', '2',
+         '--connect-timeout', '15', '--max-time', str(timeout), '--max-filesize', str(MAX_BYTES),
+         '--proto', '=https', '--user-agent', USER_AGENT, '--', url],
+        capture_output=True, timeout=timeout + 30)
+    if result.returncode:
+        raise RuntimeError(result.stderr.decode('utf-8', 'replace').strip() or 'curl falhou')
+    return result.stdout
 
-if [[ -n $url ]]; then
-  candidate_urls=("$url")
-else
-  command -v python3 >/dev/null 2>&1 || {
-    printf 'Python 3 e necessario para consultar o Unsplash.\n' >&2
-    exit 1
-  }
-  fetch_landscape_urls
-  mapfile -t candidate_urls < <(shuf "$catalog_file")
-fi
 
-# Compara pelo identificador da foto, independentemente dos parametros de tamanho.
-declare -A used_photos=()
-while IFS= read -r used_url; do
-  [[ -z $used_url ]] || used_photos["${used_url%%\?*}"]=1
-done < "$used_urls_file"
+def fetch_json(url):
+    return json.loads(fetch(url).decode('utf-8'))
 
-for candidate_url in "${candidate_urls[@]}"; do
-  photo_url=${candidate_url%%\?*}
-  if [[ -z $url && -n ${used_photos[$photo_url]:-} ]]; then
-    continue
-  fi
 
-  temporary_file=$(mktemp "$wallpaper_dir/.wallpaper-download.XXXXXX")
-  printf 'Baixando paisagem...\n'
-  if ! curl --fail --location --retry 3 --connect-timeout 15 --max-time 180 \
-    --output "$temporary_file" "$candidate_url"; then
-    rm -f "$temporary_file"
-    continue
-  fi
+def candidate(source, key, url):
+    return {'source': source, 'key': key, 'url': url}
 
-  mime_type=$(file --brief --mime-type "$temporary_file")
-  case "$mime_type" in
-    image/jpeg) extension='jpg' ;;
-    image/png) extension='png' ;;
-    image/webp) extension='webp' ;;
-    *)
-      printf 'Ignorando download que nao e uma imagem suportada (%s).\n' "$mime_type" >&2
-      rm -f "$temporary_file"
-      continue
-      ;;
-  esac
 
-  if has_existing_hash "$temporary_file"; then
-    printf 'Ignorando paisagem repetida.\n'
-    printf '%s\n' "$candidate_url" >> "$used_urls_file"
-    used_photos["$photo_url"]=1
-    rm -f "$temporary_file"
-    continue
-  fi
+def photo_key(url):
+    """Chave de repetição: Unsplash ignora parâmetros de tamanho; as demais usam a URL."""
+    parts = urlsplit(url)
+    return url.split('?', 1)[0] if parts.netloc == 'images.unsplash.com' else url
 
-  timestamp=$(date '+%Y%m%d-%H%M%S')
-  source_identifier=$(basename "${candidate_url%%\?*}")
-  wallpaper_file="$wallpaper_dir/unsplash-$source_identifier-$timestamp.$extension"
-  mv "$temporary_file" "$wallpaper_file"
 
-  wallpaper_uri="file://$wallpaper_file"
-  gsettings set "$deepin_schema" background-uris "['$wallpaper_uri']"
-  printf '%s\n' "$candidate_url" >> "$used_urls_file"
+# Fontes. Cada uma devolve candidatos; falhas de rede apenas a deixam vazia.
 
-  printf 'Papel de parede aplicado: %s\n' "$wallpaper_file"
-  exit 0
-done
+def unsplash_from_page(text):
+    page = html.unescape(text).replace(r'&', '&')
+    seen = set()
+    for raw in re.findall(r'https://images\.unsplash\.com/photo-[^\s"<>\\]+', page):
+        parts = urlsplit(raw)
+        if parts.path in seen:
+            continue
+        seen.add(parts.path)
+        params = {k: v for k, v in parse_qsl(parts.query) if k in ('ixid', 'ixlib')}
+        params.update(auto='format', fit='crop', w='3840', q='90')
+        url = urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(params), ''))
+        yield candidate('unsplash', photo_key(url), url)
 
-printf 'Nenhuma paisagem nova foi baixada; as fotos disponiveis ja foram usadas ou os downloads falharam.\n' >&2
-exit 1
+
+def unsplash():
+    for page in UNSPLASH_PAGES:
+        say('Consultando Unsplash: ' + page)
+        try:
+            yield from unsplash_from_page(fetch('https://unsplash.com/wallpapers/' + page).decode('utf-8', 'replace'))
+        except Exception as error:
+            warn('Unsplash indisponível (' + page + '): ' + str(error))
+
+
+def bing_from_json(value):
+    for image in value.get('images', []):
+        base = image.get('urlbase')
+        if base:
+            url = 'https://www.bing.com' + base + '_UHD.jpg'
+            yield candidate('bing', url, url)
+
+
+def bing():
+    say('Consultando Bing')
+    for start in (0, 8):
+        try:
+            yield from bing_from_json(fetch_json(
+                'https://www.bing.com/HPImageArchive.aspx?format=js&n=8&mkt=pt-BR&idx=' + str(start)))
+        except Exception as error:
+            warn('Bing indisponível: ' + str(error))
+
+
+def wallhaven_from_json(value):
+    for image in value.get('data', []):
+        if image.get('purity') in (None, 'sfw') and image.get('path'):
+            yield candidate('wallhaven', image['path'], image['path'])
+
+
+def wallhaven():
+    say('Consultando Wallhaven')
+    query = urlencode({'q': 'landscape', 'categories': '100', 'purity': '100',
+                       'atleast': '1920x1080', 'ratios': '16x9,16x10', 'sorting': 'random'})
+    try:
+        yield from wallhaven_from_json(fetch_json('https://wallhaven.cc/api/v1/search?' + query))
+    except Exception as error:
+        warn('Wallhaven indisponível: ' + str(error))
+
+
+def commons_from_json(value):
+    for page in value.get('query', {}).get('pages', {}).values():
+        info = (page.get('imageinfo') or [{}])[0]
+        width, height = info.get('width', 0), info.get('height', 0)
+        url = info.get('thumburl') or info.get('url')
+        if (url and info.get('mime') in ('image/jpeg', 'image/png')
+                and width >= 1920 and width > height * 1.2):
+            # A chave é o arquivo, não a miniatura, que muda de parâmetros.
+            yield candidate('commons', 'commons:' + page.get('title', url), url)
+
+
+def commons():
+    say('Consultando Wikimedia Commons')
+    # A categoria tem centenas de fotos; um prefixo sorteado varia a fatia lida.
+    query = urlencode({'action': 'query', 'format': 'json', 'generator': 'categorymembers',
+                       'gcmtitle': COMMONS_CATEGORY, 'gcmtype': 'file', 'gcmlimit': '50',
+                       'gcmsort': 'sortkey', 'gcmstartsortkeyprefix': random.choice(string.ascii_uppercase),
+                       'prop': 'imageinfo', 'iiprop': 'url|size|mime', 'iiurlwidth': '3840'})
+    try:
+        yield from commons_from_json(fetch_json('https://commons.wikimedia.org/w/api.php?' + query))
+    except Exception as error:
+        warn('Wikimedia Commons indisponível: ' + str(error))
+
+
+SOURCES = (unsplash, bing, wallhaven, commons)
+
+
+class Desktop:
+    """Consulta e aplica papéis de parede pelo serviço de aparência do Deepin."""
+
+    def busctl(self, *args):
+        result = subprocess.run(['busctl', '--user', '--json=short', *args],
+                                capture_output=True, text=True, timeout=15)
+        if result.returncode:
+            raise RuntimeError((result.stderr or result.stdout).strip() or 'busctl falhou')
+        text = result.stdout.strip()
+        return json.loads(text)['data'] if text else None
+
+    def monitors(self):
+        names = []
+        for path in self.busctl('get-property', DISPLAY[0], DISPLAY[1], DISPLAY[2], 'Monitors'):
+            monitor = (DISPLAY[0], path, DISPLAY[2] + '.Monitor')
+            if self.busctl('get-property', *monitor, 'Enabled'):
+                names.append(self.busctl('get-property', *monitor, 'Name'))
+        return names
+
+    def wallpapers(self):
+        return json.loads(self.busctl('get-property', *APPEARANCE, 'WallpaperURls') or '{}')
+
+    def workspaces(self):
+        # As chaves têm o formato "<tela>&&<área>"; a sessão pode ter mais áreas.
+        counts = [int(key.rsplit('&&', 1)[1]) for key in self.wallpapers() if '&&' in key
+                  and key.rsplit('&&', 1)[1].isdigit()]
+        try:
+            result = subprocess.run(['xprop', '-root', '_NET_NUMBER_OF_DESKTOPS'],
+                                    capture_output=True, text=True, timeout=5)
+            counts.append(int(result.stdout.rsplit('=', 1)[1]))
+        except (OSError, ValueError, IndexError, subprocess.SubprocessError):
+            pass
+        return max(counts or [1])
+
+    def apply(self, monitor, workspace, uri):
+        self.busctl('call', *APPEARANCE, 'SetWorkspaceBackgroundForMonitor', 'iss',
+                    str(workspace), monitor, uri)
+
+
+def file_uri(path):
+    return 'file://' + quote(str(path))
+
+
+def image_extension(data):
+    if data.startswith(b'\xff\xd8\xff'):
+        return 'jpg'
+    if data.startswith(b'\x89PNG\r\n\x1a\n'):
+        return 'png'
+    if data[:4] == b'RIFF' and data[8:12] == b'WEBP':
+        return 'webp'
+    return None
+
+
+class Wallpapers:
+    def __init__(self, data_home=None, state_home=None, config_home=None, pictures=None,
+                 desktop=None, sources=SOURCES):
+        home = Path.home()
+        data_home = Path(data_home or os.environ.get('XDG_DATA_HOME') or home / '.local/share')
+        state_home = Path(state_home or os.environ.get('XDG_STATE_HOME') or home / '.local/state')
+        config_home = Path(config_home or os.environ.get('XDG_CONFIG_HOME') or home / '.config')
+        self.directory = data_home / APP_ID / 'wallpapers'
+        self.used_file = state_home / 'deepin-wallpaper/used-landscape-urls'
+        self.config_file = config_home / APP_ID / 'wallpaper.json'
+        self.pictures = Path(pictures) if pictures else self.pictures_dir()
+        self.desktop = desktop or Desktop()
+        self.sources = sources
+
+    @staticmethod
+    def pictures_dir():
+        try:
+            value = subprocess.run(['xdg-user-dir', 'PICTURES'], capture_output=True,
+                                   text=True, timeout=5).stdout.strip()
+            if value:
+                return Path(value)
+        except (OSError, subprocess.SubprocessError):
+            pass
+        return Path.home() / 'Pictures'
+
+    def per_screen(self):
+        try:
+            return json.loads(self.config_file.read_text()).get('per_screen') is True
+        except FileNotFoundError:
+            return False
+        except (OSError, ValueError, AttributeError):
+            warn('Configuração de telas ilegível; usando a mesma paisagem em todas.')
+            return False
+
+    def in_use(self):
+        try:
+            return set(self.desktop.wallpapers().values())
+        except Exception:
+            return None
+
+    def migrate(self):
+        """Move para a pasta própria as paisagens que versões antigas salvaram em Imagens."""
+        legacy = self.pictures / 'Wallpapers'
+        files = sorted({path for pattern in LEGACY_PATTERNS for path in legacy.glob(pattern)
+                        if path.is_file() and not path.is_symlink()})
+        if not files:
+            return 0
+        used = self.in_use()
+        if used is None:
+            warn('Não foi possível ler os papéis de parede em uso; a migração fica para a próxima execução.')
+            return 0
+        self.directory.mkdir(parents=True, exist_ok=True)
+        moved = 0
+        for path in files:
+            target = self.directory / path.name
+            if file_uri(path) in used or 'file://' + str(path) in used or target.exists():
+                continue
+            shutil.move(str(path), str(target))
+            moved += 1
+        if moved:
+            say('Paisagens antigas movidas para ' + str(self.directory) + ': ' + str(moved))
+        return moved
+
+    def used(self):
+        try:
+            return {photo_key(line) for line in self.used_file.read_text().splitlines() if line}
+        except FileNotFoundError:
+            return set()
+
+    def remember(self, url):
+        self.used_file.parent.mkdir(parents=True, exist_ok=True)
+        with self.used_file.open('a') as stream:
+            stream.write(url + '\n')
+
+    def hashes(self):
+        result = set()
+        for path in self.directory.glob('*'):
+            if path.is_file() and not path.name.startswith('.'):
+                result.add(hashlib.sha256(path.read_bytes()).hexdigest())
+        return result
+
+    def candidates(self):
+        items = [item for source in self.sources for item in source()]
+        random.shuffle(items)
+        used, seen = self.used(), set()
+        for item in items:
+            if item['key'] not in used and item['key'] not in seen:
+                seen.add(item['key'])
+                yield item
+
+    def download(self, item, hashes):
+        say('Baixando paisagem (' + item['source'] + ')...')
+        try:
+            data = fetch(item['url'], timeout=180)
+        except Exception as error:
+            warn('Download falhou: ' + str(error))
+            return None
+        extension = image_extension(data)
+        if len(data) > MAX_BYTES or extension is None:
+            warn('Ignorando download que não é uma imagem suportada.')
+            return None
+        digest = hashlib.sha256(data).hexdigest()
+        self.remember(item['url'])
+        if digest in hashes:
+            say('Ignorando paisagem repetida.')
+            return None
+        hashes.add(digest)
+        name = '{}-{}-{}.{}'.format(item['source'], digest[:12], time.strftime('%Y%m%d-%H%M%S'), extension)
+        target = self.directory / name
+        fd, temporary = tempfile.mkstemp(prefix='.download-', dir=self.directory)
+        try:
+            with os.fdopen(fd, 'wb') as stream:
+                stream.write(data)
+            os.chmod(temporary, 0o644)
+            os.replace(temporary, target)
+        finally:
+            if os.path.exists(temporary):
+                os.unlink(temporary)
+        return target
+
+    def fresh(self, count, url=None):
+        self.directory.mkdir(parents=True, exist_ok=True)
+        hashes = self.hashes()
+        items = [candidate('url', url, url)] if url else self.candidates()
+        result = []
+        for item in items:
+            path = self.download(item, hashes)
+            if path:
+                result.append(path)
+                if len(result) == count:
+                    break
+        return result
+
+    def apply(self, images):
+        monitors = self.desktop.monitors()
+        if not monitors:
+            raise RuntimeError('Nenhuma tela ativa foi encontrada.')
+        workspaces = self.desktop.workspaces()
+        for index, monitor in enumerate(monitors):
+            uri = file_uri(images[index % len(images)])
+            for workspace in range(1, workspaces + 1):
+                self.desktop.apply(monitor, workspace, uri)
+        return monitors
+
+    def run(self, url=None):
+        self.migrate()
+        count = 1
+        if self.per_screen() and not url:
+            count = max(1, len(self.desktop.monitors()))
+        images = self.fresh(count, url)
+        if not images:
+            warn('Nenhuma paisagem nova foi baixada; as fotos disponíveis já foram usadas ou os downloads falharam.')
+            return 1
+        if len(images) < count:
+            # Completa as telas restantes com paisagens já baixadas.
+            others = [path for path in self.directory.glob('*')
+                      if path.is_file() and not path.name.startswith('.') and path not in images]
+            random.shuffle(others)
+            images += others[:count - len(images)]
+        monitors = self.apply(images)
+        for monitor, image in zip(monitors, images * len(monitors)):
+            say('Papel de parede aplicado em ' + monitor + ': ' + str(image))
+        return 0
+
+
+def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    url = None
+    if argv:
+        if len(argv) == 2 and argv[0] == '--url':
+            url = argv[1]
+        else:
+            print(__doc__.strip().splitlines()[-1], file=sys.stderr)
+            return 2
+    try:
+        return Wallpapers().run(url)
+    except Exception as error:
+        warn('Falha ao trocar o papel de parede: ' + str(error))
+        return 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())
