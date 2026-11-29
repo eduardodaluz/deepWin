@@ -43,7 +43,7 @@ requisitos de cada formato estão nas
 ## Validação
 
 - 160 testes Python aprovados.
-- Dock por área validado em Deepin 25 com `dde-shell` 2.0.52 e X11:
+- Dock por área validado em Deepin 25 com `dde-shell` 2.0.61.1 e X11:
   ocultação ao trocar de área, fixados preservados e reordenação por arraste
   com app oculto.
 - CI Debian: [build e verificação aprovados](https://github.com/eduardodaluz/deepWin/actions/runs/46170626570).

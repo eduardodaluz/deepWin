@@ -25,7 +25,8 @@ rápida após a atualização.
   porta 2222, usuário `deepwin`). Estado preservado do aceite anterior:
   pacote 1.1.0-3 e 9 de 10 recursos ativos, incluindo a prévia do dock.
 - **Primeiro bloqueio possível:** a VM tem `dde-shell` 2.0.49; o ajuste por
-  área foi escrito e validado na 2.0.52. Conferir antes de tudo:
+  área foi escrito e validado na 2.0.61.1 (a prévia ao clicar, na 2.0.52).
+  Conferir antes de tudo:
 
   ```bash
   python3 "${XDG_DATA_HOME:-$HOME/.local/share}/devedu.deepin-configs/runtime/current/gui/dock_preview.py" status --feature workspace
