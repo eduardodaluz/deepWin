@@ -1114,3 +1114,75 @@ sobe por KMS); se o X não subir, reverter ao snapshot.
 `git diff --check` limpo; suíte 144 testes OK; publicador 14 testes OK.
 Sem commit, sem push, sem CI nesta passagem. Host: `start-vm-headless.sh`
 e `start-vm-dual.sh` criados em `~/deepwin-vm/` (fora do repositório).
+
+## Aceite da 1.2.0 em VM — 30/11/2026
+
+Roteiro: `plano-aceite-1.2.0.md`, com os arquivos do pré-lançamento conferidos
+por `sha256sum -c`. VM em `~/deepwin-vm/` (Deepin 25.2.0, X11, `dde-shell`
+2.0.49), snapshot `pre-1.2.0` criado antes; o `.uab` e o portátil rodaram
+depois de restaurá-lo. O patch do dock aplicado ao QML da 2.0.49 funcionou em
+tempo de execução, não só na comparação de texto.
+
+**Resultado: não promover a 1.2.0 como está.** Dois defeitos novos exigem
+mudança de código ou empacotamento (1.2.1):
+
+1. **`.deb` exige DTK 6.7.52.** O `libdtk6core`/`libdtk6widget` do Deepin
+   declara como mínimo a própria versão (`shlibs`). A imagem da CI foi
+   atualizada, e o `Depends` passou de `>= 6.7.47.1` (1.1.0) para
+   `>= 6.7.52`. Um Deepin 25 sem atualizações recusa o pacote no `apt`. Com
+   a DTK atualizada (só ela; `dde-shell` mantido em 2.0.49) a instalação
+   funcionou. Decidir entre exigir o sistema atualizado nas notas ou fixar o
+   mínimo real no empacotamento.
+2. **`.uab` não grava no journal.** Dentro do Linyaps, `/dev/log` aponta para
+   `/run/systemd/journal/dev-log`, que não existe no contêiner; o `syslog`
+   descarta as ações do painel sem erro. Só o rastreador, que roda no
+   hospedeiro, registra. `.deb` e portátil registram normalmente.
+
+Defeito antigo confirmado (já existia na 1.1.0): o download de paisagens
+grava em `gsettings background-uris`, que o Deepin 25 não usa para o fundo da
+área de trabalho; o script diz "aplicado" e a tela não muda. O branch
+`feature/wallpaper-folder-sources` corrige aplicando por
+`org.deepin.dde.Appearance1`; o script do branch trocou o fundo das duas
+áreas na mesma VM.
+
+| Item | `.deb` | `.uab` | Portátil |
+| --- | --- | --- | --- |
+| 1. Atualização com recursos ativos (backups, unidades, drop-in, wrapper, marcador formato 1) | Passou, após atualizar a DTK | — | — |
+| Smoke test (11 recursos) | Passou | Passou | Passou |
+| 2.1–2.3 Ativar, ocultar ao trocar de área, mover janela | Passou | Passou | Passou |
+| 2.4 Fixado continua nas duas áreas | Passou | — | — |
+| 2.5 Janela em todas as áreas | Passou | — | — |
+| 2.5 App pedindo atenção | Não provado: o KWin ignorou o pedido sintético | — | — |
+| 2.6 Arraste com app oculto no meio (tela = `dockedElements`) | Passou | — | — |
+| 2.7 Switches independentes; os dois desligados removem pacote e drop-in | Passou | — | — |
+| 2.8 Reinício da VM | Passou | — | — |
+| 2.9 `kill -9` no rastreador; rastreador parado mostra todos | Passou | — | — |
+| 3. Journal (ações, falha forçada em `-p err`, rastreador) | Passou | **Falhou** (só rastreador) | Passou |
+| 4. Claude extra (pelo backend) | Passou | — | — |
+| 5. Regressão: atalhos, Win+Shift+S, vírgula, prévia, Win+V + Enter | Passou | — | — |
+| 5. Download de paisagens | Baixa, mas não troca o fundo (defeito antigo) | — | — |
+| 6. Restaurar tudo com filtro ativo | Passou na 2ª tentativa (ver abaixo) | Passou | Passou |
+| 6. Remover com filtro ativo + `deepwin-restore dock_workspace` | Passou | Passou (`ll-cli uninstall`) | — |
+
+Observações:
+
+- A ordem do dock fica em
+  `/var/lib/dde-dconfig-daemon/.config/1000/org.deepin.dde.shell/org.deepin.ds.dock.taskmanager.json`.
+  `dde-dconfig get -a org.deepin.ds.dock ...` lê outro appid e devolve o padrão.
+- O aviso "Binding loop … active" também aparece no QML original
+  (`/usr/share/.../TaskManager.qml:204`), sem patch: não é do DeepWin.
+- "Restaurar todos" no `.deb` falhou uma vez só no atalho de captura, com o
+  backup preservado; repetir funcionou, e no `.uab` passou de primeira.
+  Provável atraso da API antiga de atalhos enquanto o dock reinicia.
+- Toda chamada ao backend registra
+  `ERROR:dbus.connection: ... shortcut.app.screenshot ... signature 'si'`
+  no stderr. É ruído da tentativa na API nova antes do fallback; o atalho
+  funciona.
+- Win+V: escolher o item que já está na área de transferência cancelou a
+  colagem por prazo; com outro item, colou. Uma colagem saiu com
+  `[200~ … ~` visíveis e não se repetiu.
+- O diálogo "Desbloquear chaveiro de sessão" da VM captura o teclado após o
+  login automático; cancelá-lo antes de testar atalhos.
+
+Estado final: VM desligada, sem `.deb` nem `.uab` instalados e com os ajustes
+restaurados; o snapshot `pre-1.2.0` continua disponível.
