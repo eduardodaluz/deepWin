@@ -9,7 +9,7 @@ em [analise-gui-deepin.md](analise-gui-deepin.md).
 O comando de abertura é `deepwin` e o identificador do aplicativo/pacote é
 `devedu.deepin-configs`. A entrada no menu usa `devedu.deepin-configs.desktop`.
 
-Ele permite habilitar e desabilitar onze recursos:
+Ele permite habilitar e desabilitar doze recursos:
 
 - Colagem ao confirmar um item do histórico.
 - Vírgula como separador decimal na calculadora Deepin.
@@ -17,7 +17,8 @@ Ele permite habilitar e desabilitar onze recursos:
 - Captura de área com Win+Shift+S.
 - Miniaturas ao clicar em um grupo de janelas na barra de tarefas.
 - Dock separado por área de trabalho para aplicativos não fixados.
-- Download automático de paisagens.
+- Download automático de paisagens, com a mesma imagem em todas as telas ou
+  uma diferente em cada tela.
 - Disponibilidade do comando `zclaude`.
 
 O painel também gerencia perfis **Claude extra** (várias contas claude.ai) e
@@ -200,8 +201,10 @@ entrada de restauração. A chave da Z.AI não é lida nem alterada. A troca da 
 próprio botão **Desfazer última troca**, descrito na seção do `zclaude`.
 
 O download de paisagens é independente da rotação nativa de imagens do Deepin.
-Se a rotação nativa estiver ativa, a tela informa essa condição. Desativar o
-download mantém a imagem atual; o painel não altera a rotação nativa.
+Se a rotação nativa estiver ativa, a tela informa essa condição: ela substitui
+a paisagem do DeepWin no intervalo configurado no Deepin, então desative uma
+das duas. Desativar o download mantém a imagem atual; o painel não altera a
+rotação nativa.
 
 A instalação não habilita os recursos. O painel prepara as integrações
 compatíveis na primeira ativação e informa quando falta uma dependência da
@@ -216,6 +219,7 @@ sessão. Unidades e arquivos personalizados existentes são preservados:
 | Miniaturas ao clicar | Requer o dock do `dde-shell` com QML compatível. O controle fica em Aparência e é instalado com a GUI. |
 | Dock por área de trabalho | Sessão X11 e dock do `dde-shell` com QML compatível. O controle fica em Aparência e é instalado com a GUI. |
 | Download agendado de paisagens | O painel prepara serviço e timer de uma hora por usuário. Timers existentes são preservados; `deepin-wallpaper.yml` continua fazendo uma troca única. |
+| Paisagem diferente em cada tela | Grava `~/.config/devedu.deepin-configs/wallpaper.json`; desligado, o arquivo é removido e todas as telas recebem a mesma paisagem. |
 | `zclaude` | Instalar o Claude Code e configurar a chave da Z.AI para usar o wrapper; `zclaude.yml` instala o comando. |
 | Claude extra | Contas claude.ai adicionais em perfis isolados; `claude-extra.yml` instala o gerenciador, lista os extras existentes e cria novos perfis. |
 
@@ -556,28 +560,40 @@ Ele não cria agendamento automático. O controle de agendamento da GUI requer
 as unidades `deepin-wallpaper.timer` e `deepin-wallpaper.service` previamente
 configuradas no systemd do usuário; a frequência depende do timer.
 
-O script `bin/refresh-deepin-wallpaper` consulta as paginas publicas de
-[paisagens](https://unsplash.com/wallpapers/nature/landscape),
-[montanhas](https://unsplash.com/wallpapers/nature/mountain) e
-[florestas](https://unsplash.com/wallpapers/nature/forest) do Unsplash a cada
-execucao, baixa uma imagem com largura de 3840 pixels e a aplica pelo esquema
-de aparencia nativo do Deepin. Nao precisa de chave de API; requer Bash,
-Python 3, `curl`, `file`, utilitários GNU e `gsettings`, além de acesso a essas
-páginas. A descoberta depende do HTML público do site e pode precisar de
-atualização se o Unsplash mudar seu formato.
+O script `bin/refresh-deepin-wallpaper` sorteia, a cada execução, uma imagem
+nova entre quatro fontes públicas, sem chave de API:
 
-Os arquivos ficam na subpasta `Wallpapers` do diretório de imagens retornado
-por `xdg-user-dir PICTURES`; sem esse utilitário, o padrão é `~/Pictures/Wallpapers`.
-Antes de salvar, o script compara o SHA-256 da imagem com os arquivos já baixados
-e registra as URLs utilizadas em
+| Fonte | O que consulta |
+| --- | --- |
+| Unsplash | Páginas públicas de paisagens, montanhas, florestas, praias, pôr do sol, cachoeiras e neve, em 3840 px |
+| Bing | Fotos do dia dos últimos 16 dias, em UHD |
+| Wallhaven | Busca aleatória por `landscape`, só categoria geral e conteúdo seguro (SFW), a partir de 1920×1080 |
+| Wikimedia Commons | [Featured pictures of landscapes](https://commons.wikimedia.org/wiki/Category:Featured_pictures_of_landscapes), fotos horizontais a partir de 1920 px |
+
+Uma fonte fora do ar não impede as demais. A descoberta no Unsplash depende do
+HTML público do site e pode precisar de atualização se o formato mudar.
+Requer Python 3, `curl`, `busctl` e o serviço de aparência do Deepin
+(`org.deepin.dde.Appearance1`).
+
+A imagem é aplicada em todas as telas ativas e em todas as áreas de trabalho.
+Por padrão todas as telas recebem a mesma paisagem; com **Paisagem diferente em
+cada tela** ativada no painel, cada monitor recebe uma imagem própria.
+
+Os arquivos ficam em `~/.local/share/devedu.deepin-configs/wallpapers`
+(`$XDG_DATA_HOME`), separados dos papéis de parede em Imagens. Na primeira
+execução, as paisagens que versões anteriores salvaram em `Imagens/Wallpapers`
+(`unsplash-photo-*` e `landscape-*`) são movidas para essa pasta; os demais
+arquivos não são tocados, e uma imagem em uso continua no lugar até deixar de
+ser usada. Cada arquivo novo se chama `<fonte>-<sha256 curto>-<data-hora>.<ext>`.
+
+Antes de salvar, o script compara o SHA-256 da imagem com os arquivos já
+baixados e registra as URLs utilizadas em
 `$XDG_STATE_HOME/deepin-wallpaper/used-landscape-urls`
-(por padrão, `~/.local/state/deepin-wallpaper/used-landscape-urls`). Fotos ja utilizadas
-sao identificadas mesmo quando os parametros da URL mudam. O historico antigo
-e preservado. Se nao encontrar uma imagem nova ou os downloads falharem, o
-comando informa o problema e termina com erro.
-O CDN do Unsplash não fornece título nem nome de arquivo nos metadados HTTP.
-Por isso, cada novo arquivo usa o identificador da foto da própria URL, no
-formato `unsplash-photo-<identificador>-<data-hora>.jpg`.
+(por padrão, `~/.local/state/deepin-wallpaper/used-landscape-urls`). Fotos do
+Unsplash já utilizadas são identificadas mesmo quando os parâmetros da URL
+mudam; o histórico antigo é preservado. Se não encontrar uma imagem nova ou os
+downloads falharem, o comando informa o problema e termina com erro, sem
+mudar o fundo de tela.
 
 Para trocar por uma paisagem aleatória:
 
